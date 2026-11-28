@@ -2135,7 +2135,7 @@ class Engine extends EventEmitter {
     let styleDump = null;
     try { styleDump = Array.isArray(sty.data) ? sty.data.filter((x) => x.id === 8100).map((x) => x.slots.map((sl) => sl.perks)) : null; } catch (_) {}
     const out = {
-      note: 'Diagnóstico de Open Queue. No incluye contraseñas ni datos de tu cuenta.',
+      note: 'Diagnóstico de Open Queue. No incluye contraseñas. Puede incluir datos de la sala y del champ select, algunos amigos y mensajes de muestra; revisalo antes de compartirlo.',
       version: APP_VERSION,
       generatedAt: new Date().toISOString(),
       platform: process.platform,
