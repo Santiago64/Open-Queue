@@ -100,6 +100,32 @@ function fakeDiscord(dir) {
   assert(csAct.assets.large_image.startsWith('https://'));
   ok('Rich Presence: en el champ select se ve el ícono del campeón que elegiste');
 
+  // 4b) El reloj sigue al del cliente: la cola cuenta desde que empezaste a buscar (aunque alguien no acepte)
+  // y en la partida se usa el reloj del juego, sin la pantalla de carga.
+  const near = (a, b) => Math.abs(a - b) <= 3000;
+  mock.setPhase('Matchmaking');
+  const tq = Date.now();
+  mock.emit('/lol-matchmaking/v1/search', { searchState: 'Searching', timeInQueue: 120 });
+  const qAct = await waitFor(() => dc.frames.filter(Boolean).find((a) => /Buscando/.test(a.details) && a.timestamps && near(a.timestamps.start, tq - 120000)), 'reloj de la cola', 12000);
+  const qStart = qAct.timestamps.start;
+  mock.setPhase('ReadyCheck');
+  await waitFor(() => dc.frames.filter(Boolean).find((a) => /encontrada/.test(a.details)), 'partida encontrada', 12000);
+  mock.setPhase('Matchmaking');
+  mock.emit('/lol-matchmaking/v1/search', { searchState: 'Searching', timeInQueue: 120 + Math.floor((Date.now() - tq) / 1000) });
+  await sleep(6000);
+  const after = dc.frames.filter(Boolean).filter((a) => /Buscando|encontrada/.test(a.details));
+  assert(after.every((a) => a.timestamps.start === qStart), 'el reloj de la cola no se reinicia: ' + JSON.stringify(after.map((a) => a.timestamps.start - qStart)));
+  ok('Rich Presence: el tiempo en cola es el del cliente y no se reinicia con "partida encontrada" ni si alguien no acepta');
+  const live = require('http').createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ gameTime: 300.4, gameMode: 'CLASSIC' })); });
+  await new Promise((r) => live.listen(0, '127.0.0.1', r));
+  process.env.OQ_LIVE_URL = `http://127.0.0.1:${live.address().port}/liveclientdata/gamestats`;
+  const tg = Date.now();
+  mock.setPhase('GameStart');
+  mock.setPhase('InProgress');
+  await waitFor(() => dc.frames.filter(Boolean).find((a) => /Jugando/.test(a.details) && near(a.timestamps.start, tg - 300400)), 'reloj de la partida', 12000);
+  live.close(); delete process.env.OQ_LIVE_URL;
+  ok('Rich Presence: en la partida el tiempo es el del reloj del juego');
+
   // 5) Sin nick y apagado.
   await ask('setDiscord', { showNick: false });
   await waitFor(() => dc.frames.filter(Boolean).some((a) => a.state === 'Open Queue'), 'sin nick');

@@ -35,6 +35,28 @@ const NOISY_URIS = ['/lol-chat', '/riotclient', '/lol-patch', '/data-store', '/l
   '/lol-career', '/lol-account', '/lol-lcds', '/lol-player', '/lol-event', '/lol-pft', '/lol-yourshop', '/lol-vanguard'];
 
 const { VOICE_RE } = require('./discord');
+
+// Etapa que muestra Discord: el reloj solo arranca de nuevo cuando cambia.
+const RP_GROUPS = { Lobby: 'lobby', Matchmaking: 'queue', ReadyCheck: 'queue', ChampSelect: 'cs', GameStart: 'game', InProgress: 'game', Reconnect: 'game', WaitingForStats: 'post', PreEndOfGame: 'post', EndOfGame: 'post' };
+const rpGroup = (p) => RP_GROUPS[p] || 'none';
+
+// Segundos de partida según el juego (null si todavía carga o no está abierto). Solo habla con 127.0.0.1.
+function liveGameTime() {
+  const url = new URL(process.env.OQ_LIVE_URL || 'https://127.0.0.1:2999/liveclientdata/gamestats');
+  const mod = url.protocol === 'http:' ? require('http') : require('https');
+  return new Promise((resolve) => {
+    const req = mod.get(url, { rejectUnauthorized: false, timeout: 3000 }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => {
+        if (res.statusCode !== 200) return resolve(null);
+        try { const t = Number(JSON.parse(body).gameTime); resolve(Number.isFinite(t) ? t : null); } catch (_) { resolve(null); }
+      });
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(null));
+  });
+}
 const AUTO_PICK_MARGIN_MS = 700; // pick automático: cuánto antes del 0 se manda
 const AUTO_BAN_MARGIN_MS = 700; // ban automático: igual, cuánto antes del 0
 const QUICK_MS = 250; // en el último segundo, cuánto se espera como mucho una lista del cliente
@@ -179,6 +201,7 @@ class Engine extends EventEmitter {
     this.lcu.on('disconnected', () => {
       this._stopReadyCheck();
       this._stopChat();
+      this._stopLiveClock(); this._rpGroup = null;
       this._ownedLoaded = false;
       this.s = this._blank();
       this._emitState();
@@ -187,7 +210,7 @@ class Engine extends EventEmitter {
     this.lcu.start();
   }
 
-  stop() { clearInterval(this._invInterval); this.lcu.stop(); this._stopReadyCheck(); this._stopChat(); }
+  stop() { clearInterval(this._invInterval); this._stopLiveClock(); this.lcu.stop(); this._stopReadyCheck(); this._stopChat(); }
 
   snapshot() {
     return Object.assign({}, this.s, { settings: this.settings, maxAutoDelay: MAX_AUTO_DELAY, now: Date.now() });
@@ -271,6 +294,8 @@ class Engine extends EventEmitter {
       if (ev.eventType !== 'Delete' && typeof ev.data === 'string') this._setPhase(ev.data);
     } else if (uri === '/lol-matchmaking/v1/ready-check') {
       this._onReadyCheckEvent(ev.data);
+    } else if (uri === '/lol-matchmaking/v1/search') {
+      if (ev.eventType !== 'Delete' && ev.data) this._syncQueueClock(ev.data.timeInQueue);
     } else if (uri === '/lol-lobby/v2/lobby/matchmaking/search-state') {
       this._onSearchState(ev.data);
     } else if (uri === '/lol-champ-select/v1/session') {
@@ -432,7 +457,13 @@ class Engine extends EventEmitter {
     const prev = this.s.phase;
     if (p === prev && !force) return;
     this.s.phase = p;
-    if (p !== prev) this._phaseSince = Date.now();
+    // Reloj de Discord: solo arranca de nuevo cuando cambia la etapa que se muestra (buscar, champ select, partida...).
+    // Partida encontrada sigue contando la cola (como el cliente) y si alguien no acepta la cola sigue igual.
+    if (p !== prev) {
+      const g = rpGroup(p);
+      if (g !== this._rpGroup) { this._rpGroup = g; this._phaseSince = Date.now(); }
+    }
+    if (this._rpGroup === 'game') this._startLiveClock(); else this._stopLiveClock();
     // Campeón con el que entrás a la partida (para mostrarlo en Discord durante el juego).
     if (prev === 'ChampSelect') { const me = this.s.champSelect && (this.s.champSelect.myTeam || []).find((x) => x.isMe); this._gameChamp = (me && me.championId) || 0; }
     if (['None', 'Lobby'].includes(p)) this._gameChamp = 0;
@@ -482,6 +513,34 @@ class Engine extends EventEmitter {
     }
     this._emitState();
   }
+
+  // Corrige el inicio del reloj (para Discord) si se aleja más de 2,5 s de lo que dice el cliente.
+  _setClockStart(start) {
+    if (!Number.isFinite(start) || start > Date.now() + 1000) return;
+    if (this._phaseSince && Math.abs(start - this._phaseSince) <= 2500) return;
+    this._phaseSince = Math.round(start / 1000) * 1000;
+    this._emitState();
+  }
+
+  // En la cola el cliente cuenta desde que empezaste a buscar (también durante "partida encontrada").
+  _syncQueueClock(timeInQueue) {
+    if (this._rpGroup !== 'queue' || typeof timeInQueue !== 'number' || timeInQueue < 0) return;
+    this._setClockStart(Date.now() - timeInQueue * 1000);
+  }
+
+  // En la partida se usa el reloj del juego (API local del juego, puerto 2999), así no cuenta la pantalla de carga.
+  _startLiveClock() {
+    if (this._liveTimer) return;
+    const tick = async () => {
+      const t = await liveGameTime();
+      if (this._rpGroup !== 'game') return;
+      if (t !== null && t > 0) this._setClockStart(Date.now() - t * 1000);
+    };
+    this._liveTimer = setInterval(tick, Number(process.env.OQ_LIVE_EVERY) || 15000);
+    tick();
+  }
+
+  _stopLiveClock() { clearInterval(this._liveTimer); this._liveTimer = null; }
 
   _onSearchState(d) {
     if (!d) { this.s.search = null; return; }

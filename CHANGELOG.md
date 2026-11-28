@@ -183,3 +183,8 @@
 ##  v0.8.24
 - **Discord Rich Presence sin configurar nada**: la app ya trae su propia aplicación de Discord, así que en Ajustes > Discord solo prendés "Mostrar en mi perfil de Discord" y listo (con Discord abierto en la PC). Ya no hace falta crear una aplicación en Discord Developers.
 - El Application ID propio queda como opción avanzada (vacío = el de Open Queue). Si ya tenías uno guardado, se sigue usando.
+
+##  v0.8.25
+- **Tiempo de Discord igual al del cliente**: buscando partida se usa el tiempo en cola que da el cliente, así que ya no vuelve a 0 con "partida encontrada" ni cuando alguien no acepta (antes quedaba atrasado). Si abrís la app con la cola ya andando, también sale bien.
+- En la partida se usa el reloj del juego, así que ya no cuenta la pantalla de carga (antes quedaba adelantado). También se corrige solo si se reconecta.
+- El reloj solo arranca de nuevo cuando cambia la etapa que se ve en Discord (sala, cola, champ select, partida, fin de partida).
