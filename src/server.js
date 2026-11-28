@@ -140,6 +140,8 @@ async function startServer(opts = {}) {
     res.json({
       lol: { connected: st.connected, phase: st.phase, readyCheck: st.readyCheck, chatReady: !!st.chatReady },
       discordStatus: st.discordStatus || 'off',
+      discordJoinOk: st.discordJoinOk !== false,
+      joinRequests: st.joinRequests || [],
       settings: st.settings,
       diag: st.diag,
       maxAutoDelay: st.maxAutoDelay,
@@ -157,8 +159,9 @@ async function startServer(opts = {}) {
   // Discord desde la PC: link del voice, mensaje, Rich Presence y mandar el link al chat.
   app.post('/api/discord', desktopOnly, (req, res) => {
     const b = req.body || {};
-    res.json(engine.setDiscord({ voiceLink: b.voiceLink, voiceMsg: b.voiceMsg, rpc: b.rpc, clientId: b.clientId, lang: b.lang, showNick: b.showNick }));
+    res.json(engine.setDiscord({ voiceLink: b.voiceLink, voiceMsg: b.voiceMsg, rpc: b.rpc, clientId: b.clientId, lang: b.lang, showNick: b.showNick, join: b.join }));
   });
+  app.post('/api/joinRequest', desktopOnly, async (req, res) => { const b = req.body || {}; res.json(await engine.answerJoinRequest(b.id, !!b.accept, b.riotId)); });
   app.post('/api/sendVoice', desktopOnly, async (req, res) => { res.json(await engine.sendVoice((req.body || {}).msg)); });
   app.post('/api/regen', desktopOnly, (req, res) => {
     store.regenerateCode();
@@ -187,7 +190,8 @@ async function startServer(opts = {}) {
     setAutoInvite: (m) => { engine.setAutoInvite(m.enabled); return { ok: true }; },
     answerInvite: (m) => engine.answerInvite(m.inviteId, !!m.accept),
     setPreBan: (m) => { engine.setPreBan(m.championId); return { ok: true }; },
-    setDiscord: (m) => engine.setDiscord({ voiceLink: m.voiceLink, voiceMsg: m.voiceMsg, rpc: m.rpc, clientId: m.clientId, lang: m.lang, showNick: m.showNick }),
+    setDiscord: (m) => engine.setDiscord({ voiceLink: m.voiceLink, voiceMsg: m.voiceMsg, rpc: m.rpc, clientId: m.clientId, lang: m.lang, showNick: m.showNick, join: m.join }),
+    answerJoinRequest: (m) => engine.answerJoinRequest(m.userId, !!m.accept, m.riotId),
     sendVoice: (m) => engine.sendVoice(m.msg),
     setPickLabels: (m) => engine.setPickLabels({ mode: m.mode, names: m.names }),
     setHates: (m) => { engine.setHates({ ids: m.ids, autoBan: m.autoBan }); return { ok: true }; },

@@ -16,10 +16,10 @@ async function waitFor(fn, label, ms = 8000) {
 
 // Discord falso: responde READY al saludo y guarda cada SET_ACTIVITY.
 function fakeDiscord(dir) {
-  const frames = []; let hello = null;
+  const frames = []; const cmds = []; let hello = null; let sock0 = null;
   const enc = (op, o) => { const d = Buffer.from(JSON.stringify(o)); const h = Buffer.alloc(8); h.writeInt32LE(op, 0); h.writeInt32LE(d.length, 4); return Buffer.concat([h, d]); };
   const server = net.createServer((sock) => {
-    let buf = Buffer.alloc(0);
+    let buf = Buffer.alloc(0); sock0 = sock;
     sock.on('data', (d) => {
       buf = Buffer.concat([buf, d]);
       while (buf.length >= 8) {
@@ -29,11 +29,12 @@ function fakeDiscord(dir) {
         buf = buf.slice(8 + len);
         if (op === 0) { hello = msg; sock.write(enc(1, { cmd: 'DISPATCH', evt: 'READY', data: { v: 1 } })); }
         else if (op === 1 && msg.cmd === 'SET_ACTIVITY') frames.push(msg.args.activity);
+        else if (op === 1) cmds.push(msg);
       }
     });
     sock.on('error', () => {});
   });
-  return new Promise((r) => server.listen(path.join(dir, 'discord-ipc-0'), () => r({ server, frames, hello: () => hello })));
+  return new Promise((r) => server.listen(path.join(dir, 'discord-ipc-0'), () => r({ server, frames, cmds, hello: () => hello, dispatch: (evt, data) => sock0.write(enc(1, { cmd: 'DISPATCH', evt, data })) })));
 }
 
 (async () => {
@@ -86,7 +87,9 @@ function fakeDiscord(dir) {
   assert.strictEqual((await ask('setDiscord', { clientId: 'abc' })).error, 'badId');
   await ask('setDiscord', { clientId: '123456789012345678' });
   await waitFor(() => state.discordStatus === 'on' && dc.hello().client_id === '123456789012345678', 'conectado con el id propio');
-  const lobbyAct = await waitFor(() => dc.frames.filter(Boolean).find((a) => /En sala/.test(a.details)), 'actividad de sala');
+  assert.strictEqual(state.settings.discord.join, 'ask', 'por defecto pregunta');
+  await ask('setDiscord', { join: 'off' });
+  const lobbyAct = await waitFor(() => dc.frames.filter(Boolean).find((a) => /En sala/.test(a.details) && a.buttons), 'actividad de sala');
   assert(/Normal Draft/.test(lobbyAct.details), 'con la cola');
   assert.strictEqual(lobbyAct.state, 'Yo', 'tu nick');
   assert.deepStrictEqual(lobbyAct.buttons[0], { label: '🎧 Unirse al voice', url: 'https://discord.gg/abcXYZ12' });
@@ -125,6 +128,44 @@ function fakeDiscord(dir) {
   await waitFor(() => dc.frames.filter(Boolean).find((a) => /Jugando/.test(a.details) && near(a.timestamps.start, tg - 300400)), 'reloj de la partida', 12000);
   live.close(); delete process.env.OQ_LIVE_URL;
   ok('Rich Presence: en la partida el tiempo es el del reloj del juego');
+
+  // 4c) "Pedir unirse": en la sala se ofrece con un secreto (sin botones), llega la solicitud y el dueño decide.
+  mock.setPhase('None'); await sleep(300);
+  await ask('search', { queueId: 400 }); mock.setPhase('Lobby');
+  await waitFor(() => state.phase === 'Lobby', 'sala');
+  await waitFor(() => dc.cmds.some((c) => c.cmd === 'SUBSCRIBE' && c.evt === 'ACTIVITY_JOIN_REQUEST'), 'suscripto a pedidos de unirse');
+  const joinAct = await waitFor(() => dc.frames.filter(Boolean).filter((a) => /En sala/.test(a.details) && a.secrets).pop(), 'actividad con secreto');
+  assert(joinAct.secrets.join && !joinAct.buttons, 'con secreto no van botones');
+  await ask('setDiscord', { join: 'ask' });
+  ok('Pedir unirse: en la sala se ofrece (por defecto "preguntar") y se escuchan las solicitudes');
+  dc.dispatch('ACTIVITY_JOIN_REQUEST', { user: { id: '555000111', username: 'nuevo_dc', global_name: 'Nuevo' } });
+  await waitFor(() => state.joinRequests && state.joinRequests.length === 1, 'solicitud pendiente');
+  assert.strictEqual(dc.cmds.filter((c) => c.cmd === 'SEND_ACTIVITY_JOIN_INVITE').length, 0, 'no se une solo');
+  const nInv = mock.calls.filter((c) => /lobby\/invitations/.test(c.url)).length;
+  assert.strictEqual(nInv, mock.calls.filter((c) => /lobby\/invitations/.test(c.url)).length, 'sin invitar todavía');
+  assert.strictEqual((await ask('answerJoinRequest', { userId: '555000111', accept: true, riotId: 'sin-tag' })).error, 'badRiotId');
+  assert.strictEqual(state.joinRequests.length, 1, 'sigue pendiente si falta el Riot ID');
+  const r1 = await ask('answerJoinRequest', { userId: '555000111', accept: true, riotId: 'Nuevo#AR9' });
+  assert(r1.ok, JSON.stringify(r1));
+  const invCall = mock.calls.filter((c) => c.method === 'POST' && /lobby\/invitations/.test(c.url)).pop();
+  assert.deepStrictEqual(invCall.body, [{ toSummonerId: 99 }]);
+  await waitFor(() => dc.cmds.some((c) => c.cmd === 'SEND_ACTIVITY_JOIN_INVITE' && c.args.user_id === '555000111'), 'Discord avisado');
+  assert.strictEqual(state.joinRequests.length, 0);
+  assert.strictEqual(srv.store.settings.discord.links['555000111'], 'Nuevo#AR9');
+  ok('Pedir unirse: queda pendiente, al aceptar invita por el cliente de LoL (no une solo) y recuerda el Riot ID');
+  dc.dispatch('ACTIVITY_JOIN_REQUEST', { user: { id: '7770001', username: 'otro' } });
+  await waitFor(() => state.joinRequests.length === 1, 'segunda solicitud');
+  assert((await ask('answerJoinRequest', { userId: '7770001', accept: false })).ok);
+  await waitFor(() => dc.cmds.some((c) => c.cmd === 'CLOSE_ACTIVITY_REQUEST' && c.args.user_id === '7770001'), 'rechazo enviado');
+  assert.strictEqual(state.joinRequests.length, 0);
+  ok('Pedir unirse: rechazar cierra la solicitud en Discord');
+  await ask('setDiscord', { join: 'off' });
+  await waitFor(() => dc.frames.filter(Boolean).pop().buttons, 'vuelven los botones con join desactivado');
+  dc.dispatch('ACTIVITY_JOIN_REQUEST', { user: { id: '8880001', username: 'x' } });
+  await waitFor(() => dc.cmds.some((c) => c.cmd === 'CLOSE_ACTIVITY_REQUEST' && c.args.user_id === '8880001'), 'rechazo automático');
+  assert.strictEqual(state.joinRequests.length, 0);
+  ok('Pedir unirse: desactivado no ofrece unirse y rechaza las solicitudes');
+  await ask('setDiscord', { join: 'ask' });
 
   // 5) Sin nick y apagado.
   await ask('setDiscord', { showNick: false });

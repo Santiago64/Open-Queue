@@ -18,7 +18,7 @@ const DEFAULTS = {
     // Discord: link de invitación a tu voice, mensaje para mandarlo y Rich Presence (rpc; clientId vacío = la app de Discord de Open Queue).
     // Champ select: cómo se nombra a quien está pickeando. mode: 'role' (el top / el enemigo) | 'side' (B1, R2). names: nombres propios por rol.
     pickLabels: { mode: 'role', names: {} },
-    discord: { rpc: false, clientId: '', voiceLink: '', voiceMsg: '', lang: 'es', showNick: true },
+    discord: { rpc: false, clientId: '', voiceLink: '', voiceMsg: '', lang: 'es', showNick: true, join: 'ask', links: {} },
   },
   pairing: { code: null, tokens: [] },
 };

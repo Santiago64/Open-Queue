@@ -152,6 +152,7 @@ async function startMock() {
         { summonerId: 13, gameName: 'Desconectado', gameTag: 'X', availability: 'offline', product: 'league_of_legends' },
         { summonerId: 14, gameName: 'En Valorant', gameTag: 'X', availability: 'chat', product: 'valorant' },
       ]);
+      if (key === 'GET /lol-summoner/v1/summoners?name=Nuevo%23AR9') return ok({ summonerId: 99, gameName: 'Nuevo', tagLine: 'AR9' });
       if (key === 'POST /lol-lobby/v2/lobby/invitations') return st.inviteFails ? ok({}, 500) : ok([{ invitationId: 'i1' }]);
       if (key === 'GET /lol-loadouts/v4/loadouts/scope/account') return ok([st.loadout]);
       if ((m = /^(PUT|PATCH) \/lol-loadouts\/v4\/loadouts\/(.+)$/.exec(key))) {

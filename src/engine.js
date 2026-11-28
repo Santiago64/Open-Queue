@@ -190,6 +190,8 @@ class Engine extends EventEmitter {
       chat: [],
       chatReady: false,
       invites: [],
+      joinRequests: [], // "Pedir unirse" desde Discord, esperando que el dueño de la sala acepte o rechace
+      discordJoinOk: true,
       version: APP_VERSION,
     };
   }
@@ -251,7 +253,7 @@ class Engine extends EventEmitter {
 
   // Discord: link de invitación a tu canal de voz, mensaje para mandarlo y la presencia (Rich Presence).
   setDiscord(patch) {
-    const d = this.settings.discord = Object.assign({ rpc: false, clientId: '', voiceLink: '', voiceMsg: '', lang: 'es', showNick: true }, this.settings.discord || {});
+    const d = this.settings.discord = Object.assign({ rpc: false, clientId: '', voiceLink: '', voiceMsg: '', lang: 'es', showNick: true, join: 'ask' }, this.settings.discord || {});
     patch = patch || {};
     if (patch.voiceLink !== undefined) {
       const v = String(patch.voiceLink || '').trim().replace(/^http:\/\//, 'https://').replace(/^(discord\.gg|discord\.com)/, 'https://$1');
@@ -262,6 +264,7 @@ class Engine extends EventEmitter {
     if (patch.rpc !== undefined) d.rpc = !!patch.rpc;
     if (patch.showNick !== undefined) d.showNick = !!patch.showNick;
     if (patch.lang === 'es' || patch.lang === 'en') d.lang = patch.lang;
+    if (patch.join === 'off' || patch.join === 'ask') { d.join = patch.join; if (d.join === 'off') this._clearJoinRequests(); }
     if (patch.clientId !== undefined) { const c = String(patch.clientId || '').trim(); if (c && !/^\d{15,22}$/.test(c)) return { ok: false, error: 'badId' }; d.clientId = c; }
     this.store.save();
     this.emit('discord');
@@ -484,6 +487,7 @@ class Engine extends EventEmitter {
       this._fetchLobby();
     }
     if (p === 'None') { this.s.lobbyQueueId = null; this.s.lobby = null; this._party = null; }
+    if (p !== 'Lobby') this._clearJoinRequests(); // las solicitudes de Discord solo sirven estando en la sala
 
     const chatWanted = (x) => ['Lobby', 'Matchmaking', 'ReadyCheck', 'ChampSelect'].includes(x);
     if (chatWanted(p) && !chatWanted(prev)) this._startChat(); // chat de la sala
@@ -669,6 +673,105 @@ class Engine extends EventEmitter {
     const r = await this.lcu.request('POST', '/lol-lobby/v2/lobby/invitations', [{ toSummonerId: summonerId }]);
     if (this._diag) this._diag.inviteTry = { status: r.status, data: r.data };
     return r.status >= 200 && r.status < 300 ? { ok: true } : { ok: false, error: 'inviteFail' };
+  }
+
+  // ---------- "Pedir unirse" desde Discord ----------
+  // Alguien tocó "Pedir unirse" en tu perfil de Discord. Nunca entra solo: queda pendiente hasta que aceptes o rechaces.
+  // Discord solo da su usuario de Discord, no su cuenta de LoL: se sugiere el Riot ID (por uno que ya usaste con esa
+  // persona o por un amigo de LoL con el mismo nombre) y al aceptar se le manda una invitación normal a tu sala.
+  async discordJoinRequest(user) {
+    const d = this.settings.discord || {};
+    const id = String((user && user.id) || '');
+    if (!/^\d{5,25}$/.test(id)) return;
+    if ((d.join || 'ask') === 'off' || this.s.phase !== 'Lobby') { this.emit('discordRespond', { userId: id, accept: false }); return; }
+    const name = String(user.global_name || user.username || '?').slice(0, 40);
+    const req = { id, name, user: String(user.username || '').slice(0, 40), riotId: '', at: Date.now() };
+    this.s.joinRequests = this.s.joinRequests.filter((x) => x.id !== id).concat(req).slice(-5);
+    this._emitState();
+    this._alert('joinRequest', { name });
+    req.riotId = await this._guessRiotId(id, [user.global_name, user.username]);
+    if (req.riotId) this._emitState();
+    clearTimeout(this._joinTimer);
+    this._joinTimer = setTimeout(() => this._expireJoinRequests(), 30000);
+  }
+
+  _expireJoinRequests() {
+    const old = this.s.joinRequests.filter((x) => Date.now() - x.at > 5 * 60000);
+    if (!old.length) { if (this.s.joinRequests.length) this._joinTimer = setTimeout(() => this._expireJoinRequests(), 30000); return; }
+    old.forEach((x) => this.emit('discordRespond', { userId: x.id, accept: false }));
+    this.s.joinRequests = this.s.joinRequests.filter((x) => !old.includes(x));
+    this._emitState();
+    if (this.s.joinRequests.length) this._joinTimer = setTimeout(() => this._expireJoinRequests(), 30000);
+  }
+
+  _clearJoinRequests() {
+    if (!this.s.joinRequests.length) return;
+    this.s.joinRequests.forEach((x) => this.emit('discordRespond', { userId: x.id, accept: false }));
+    this.s.joinRequests = [];
+    this._emitState();
+  }
+
+  async _guessRiotId(discordId, names) {
+    const links = (this.settings.discord && this.settings.discord.links) || {};
+    if (links[discordId]) return links[discordId];
+    const norm = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const want = names.map(norm).filter((x) => x.length >= 3);
+    if (!want.length) return '';
+    try {
+      const r = await this.lcu.request('GET', '/lol-chat/v1/friends');
+      if (r.status !== 200 || !Array.isArray(r.data)) return '';
+      const hits = r.data.filter((f) => f && f.gameName && (!f.product || f.product === 'league_of_legends') && want.includes(norm(f.gameName)));
+      return hits.length === 1 ? `${hits[0].gameName}${hits[0].gameTag ? '#' + hits[0].gameTag : ''}` : '';
+    } catch (_) { return ''; }
+  }
+
+  // Busca el summonerId de un Riot ID (Nombre#TAG): primero entre tus amigos y si no, en el cliente.
+  async _findSummoner(riotId) {
+    const m = /^(.{2,24})#([^#]{2,6})$/.exec(String(riotId || '').trim());
+    if (!m) return { error: 'badRiotId' };
+    const [gameName, tag] = [m[1].trim(), m[2].trim()];
+    const low = (x) => String(x || '').toLowerCase();
+    const fr = await this.lcu.request('GET', '/lol-chat/v1/friends');
+    const f = fr.status === 200 && Array.isArray(fr.data) && fr.data.find((x) => x && x.summonerId && low(x.gameName) === low(gameName) && low(x.gameTag) === low(tag));
+    if (f) return { summonerId: Number(f.summonerId), name: `${f.gameName}#${f.gameTag}` };
+    const r = await this.lcu.request('GET', `/lol-summoner/v1/summoners?name=${encodeURIComponent(gameName + '#' + tag)}`);
+    if (r.status === 200 && r.data && r.data.summonerId) return { summonerId: Number(r.data.summonerId), name: `${r.data.gameName || gameName}#${r.data.tagLine || tag}` };
+    const a = await this.lcu.request('GET', `/lol-summoner/v1/alias/lookup?gameName=${encodeURIComponent(gameName)}&tagLine=${encodeURIComponent(tag)}`);
+    const puuid = a.status === 200 && a.data && a.data.puuid;
+    if (puuid) {
+      const p = await this.lcu.request('GET', `/lol-summoner/v2/summoners/puuid/${encodeURIComponent(puuid)}`);
+      if (p.status === 200 && p.data && p.data.summonerId) return { summonerId: Number(p.data.summonerId), name: `${gameName}#${tag}` };
+    }
+    if (this._diag) this._diag.joinLookup = { byName: r.status, alias: a.status };
+    return { error: 'notFound' };
+  }
+
+  async answerJoinRequest(id, accept, riotId) {
+    id = String(id || '');
+    const req = this.s.joinRequests.find((x) => x.id === id);
+    if (!req) return { ok: false, error: 'gone' };
+    if (!accept) {
+      this.s.joinRequests = this.s.joinRequests.filter((x) => x !== req);
+      this.emit('discordRespond', { userId: id, accept: false });
+      this._emitState();
+      return { ok: true };
+    }
+    if (this.s.phase !== 'Lobby') return { ok: false, error: 'notLobby' };
+    const who = await this._findSummoner(riotId || req.riotId);
+    if (who.error) return { ok: false, error: who.error };
+    const inv = await this.inviteFriend(who.summonerId);
+    if (!inv.ok && inv.error !== 'inLobby') return inv;
+    // Se recuerda qué Riot ID es esta persona de Discord para la próxima vez.
+    const d = this.settings.discord;
+    const links = Object.assign({}, d.links || {});
+    delete links[id]; links[id] = who.name;
+    const keys = Object.keys(links); while (keys.length > 50) delete links[keys.shift()];
+    d.links = links;
+    this.store.save();
+    this.s.joinRequests = this.s.joinRequests.filter((x) => x !== req);
+    this.emit('discordRespond', { userId: id, accept: true });
+    this._emitState();
+    return { ok: true, name: who.name };
   }
 
   // ---------- invitaciones a sala ----------

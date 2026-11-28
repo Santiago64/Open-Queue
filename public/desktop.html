@@ -45,6 +45,7 @@
         </div>
         <p class="note" data-i18n="autoNote"></p>
       </div>
+      <div class="card" id="joinCard" style="display:none"></div>
       <div class="card" id="dcCard">
         <h2>Discord</h2>
         <div class="dim" style="font-size:12px;margin:8px 0 6px" data-i18n="voiceLink"></div>
@@ -64,6 +65,10 @@
         <div id="rpcMore">
           <p class="note"><b id="rpcStatus"></b></p>
           <div class="row" style="margin-top:8px"><span style="flex:1" data-i18n="rpcNick"></span><div class="toggle" id="rpcNick"></div></div>
+          <div class="dim" style="font-size:12px;margin:12px 0 6px" data-i18n="joinTitle"></div>
+          <div class="chips"><button class="chip" id="joinAsk" data-i18n="joinAsk"></button><button class="chip" id="joinOff" data-i18n="joinOff"></button></div>
+          <p class="note" data-i18n="joinHelp"></p>
+          <p class="note" id="joinWarn" style="display:none" data-i18n="joinNoSupport"></p>
           <details id="rpcAdv" style="margin-top:10px">
             <summary class="dim" style="font-size:12px;cursor:pointer" data-i18n="rpcAdv"></summary>
             <div class="dim" style="font-size:12px;margin:10px 0 6px" data-i18n="rpcId"></div>

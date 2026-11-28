@@ -188,3 +188,9 @@
 - **Tiempo de Discord igual al del cliente**: buscando partida se usa el tiempo en cola que da el cliente, así que ya no vuelve a 0 con "partida encontrada" ni cuando alguien no acepta (antes quedaba atrasado). Si abrís la app con la cola ya andando, también sale bien.
 - En la partida se usa el reloj del juego, así que ya no cuenta la pantalla de carga (antes quedaba adelantado). También se corrige solo si se reconecta.
 - El reloj solo arranca de nuevo cuando cambia la etapa que se ve en Discord (sala, cola, champ select, partida, fin de partida).
+
+##  v0.8.26
+- **Unirse desde Discord ("Pedir unirse")**: en la sala, tu perfil de Discord ofrece "Pedir unirse". Cuando alguien lo toca te llega una solicitud (en la ventana de la PC y en el celular) y vos aceptás o rechazás: nadie entra solo. Al aceptar, la app le manda una invitación normal a tu sala por el cliente de LoL. Discord solo avisa quién es en Discord, no su cuenta de LoL, así que escribís su Riot ID (Nombre#TAG); la app lo sugiere si coincide con un amigo y lo recuerda para la próxima.
+- Nueva opción en Ajustes > Discord: *Unirse desde Discord* = Preguntar siempre (por defecto) / Desactivado. Desactivado rechaza las solicitudes y vuelven los botones.
+- Mientras se ofrece unirse (solo en la sala con lugar) Discord no muestra los botones; en cola, champ select y partida vuelven. Si Discord no acepta "Pedir unirse" para la aplicación, se avisa y se usan los botones.
+- El logo de Discord usa la imagen "icono-open-queue" de la aplicación de Open Queue (con una aplicación propia se sigue usando "logo").

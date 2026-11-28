@@ -100,6 +100,7 @@
     else if (a.kind === 'autoPickFailed') { toast(t('autoPickFailed'), 5000); vibrate([100, 60, 100]); }
     else if (a.kind === 'swapDeclined') { toast(`${t('swapSt_DECLINED')}: ${a.to || ''}`, 3500); vibrate([100, 60, 100]); }
     else if (a.kind === 'invite') { toast(`${t('inviteFrom')} ${a.from || ''}`, 5000); vibrate([100, 60, 100]); }
+    else if (a.kind === 'joinRequest') { toast(`${a.name || '?'}: ${t('joinFrom')}`, 6000); vibrate([100, 60, 100]); }
     else if (a.kind === 'inviteAccepted') toast(`${t('inviteJoined')} ${a.from || ''}`, 3500);
     else if (a.kind === 'prebanFailed') { toast(t('preBanFailed'), 5000); vibrate([100, 60, 100]); }
     else if (a.kind === 'prepickFailed') { toast(t('prePickFailed'), 5000); vibrate([100, 60, 100]); }
@@ -268,7 +269,12 @@
       return `<button class="chip ${Number(a.delay) === s ? 'on' : ''}" data-act="delay" data-v="${s}">${esc(lbl)}</button>`;
     }).join('');
     const ai = !!(state.settings.autoInvite && state.settings.autoInvite.enabled);
-    $('autoCard').innerHTML = `<div class="card">
+    const typed = {};
+    document.querySelectorAll('#autoCard [data-jid] .jr').forEach((i) => { typed[i.closest('[data-jid]').getAttribute('data-jid')] = i.value; });
+    const jr = (state.joinRequests || []).map((r) => `<div data-jid="${esc(r.id)}" style="margin-top:10px"><b>${esc(r.name)}</b> <span class="dim">${t('joinFrom')}</span>
+      <div class="row" style="gap:6px;margin-top:6px"><input class="jr" type="text" placeholder="${esc(t('joinRiot'))}" value="${esc(typed[r.id] !== undefined ? typed[r.id] : (r.riotId || ''))}" style="flex:1" autocomplete="off"></div>
+      <div class="row" style="gap:8px;margin-top:6px"><button class="btn primary small" data-act="joinYes" data-k="${esc(r.id)}">${t('joinInvite')}</button><button class="btn small" data-act="joinNo" data-k="${esc(r.id)}">${t('joinReject')}</button></div></div>`).join('');
+    $('autoCard').innerHTML = (jr ? `<div class="card"><h2>${t('joinTitle')}</h2>${jr}</div>` : '') + `<div class="card">
       <div class="row"><h2>${t('autoTitle')}</h2><span class="spacer"></span><span class="dim" style="font-size:12px">${a.enabled ? t('autoOn') : t('autoOff')}</span><div class="toggle ${a.enabled ? 'on' : ''}" data-act="toggleAuto"></div></div>
       <div style="margin-top:12px" class="${a.enabled ? '' : 'dim'}"><div class="dim" style="font-size:12px;margin-bottom:6px">${t('autoDelay')}</div><div class="chips">${chips}</div></div>
       <p class="note">${t('autoNote')}</p></div>
@@ -929,6 +935,10 @@
       <p class="note" style="margin-top:4px">${t('rpcHelp')}</p>
       ${d.rpc ? `<p class="note" style="margin-top:4px"><b>${t('rpcStatus_' + st) || st}</b></p>
       <div class="row" style="margin-top:8px"><span style="flex:1">${t('rpcNick')}</span><div class="toggle ${d.showNick !== false ? 'on' : ''}" data-act="toggleRpcNick"></div></div>
+      <div class="dim" style="font-size:12px;margin:12px 0 6px">${t('joinTitle')}</div>
+      <div class="chips"><button class="chip ${d.join !== 'off' ? 'on' : ''}" data-act="joinMode" data-v="ask">${t('joinAsk')}</button><button class="chip ${d.join === 'off' ? 'on' : ''}" data-act="joinMode" data-v="off">${t('joinOff')}</button></div>
+      <p class="note" style="margin-top:4px">${t('joinHelp')}</p>
+      ${state.discordJoinOk === false ? `<p class="note">${t('joinNoSupport')}</p>` : ''}
       <details style="margin-top:10px"${d.clientId ? ' open' : ''}><summary class="dim" style="font-size:12px">${t('rpcAdv')}</summary>
       <div class="dim" style="font-size:12px;margin:10px 0 6px">${t('rpcId')}</div>
       <div class="row" style="gap:6px"><input id="dcId" inputmode="numeric" placeholder="1576326196734468208" value="${esc(d.clientId || '')}" autocomplete="off" style="flex:1"><button class="btn small" data-act="discordSaveId">${t('save')}</button></div>
@@ -1601,6 +1611,16 @@
       case 'discordSave': discordSet({ voiceLink: ($('dcLink') || {}).value || '', voiceMsg: ($('dcMsg') || {}).value || '' }); break;
       case 'discordSaveId': discordSet({ clientId: ($('dcId') || {}).value || '' }, true); break;
       case 'toggleRpc': discordSet({ rpc: !(state.settings.discord || {}).rpc }, true); break;
+      case 'joinMode': discordSet({ join: v }, true); break;
+      case 'joinYes': case 'joinNo': {
+        const row = el.closest('[data-jid]');
+        const inp = row && row.querySelector('.jr');
+        request('answerJoinRequest', { userId: el.getAttribute('data-k'), accept: act === 'joinYes', riotId: inp ? inp.value : '' }).then((r) => {
+          if (r && r.ok) { if (r.name) toast(`${t('joinSent')} ${r.name}`, 3500); return; }
+          toast(t({ badRiotId: 'joinNeedId', notFound: 'joinNotFound', gone: 'joinGone', notLobby: 'joinNotLobby' }[r && r.error] || 'joinFail'), 4500);
+        });
+        break;
+      }
       case 'toggleRpcNick': discordSet({ showNick: (state.settings.discord || {}).showNick === false }, true); break;
       case 'sendVoice': request('sendVoice', { msg: (state.settings.discord || {}).voiceMsg || t('voicePreset1') }).then((r) => toast(r && r.ok ? t('voiceSent') : t('errGeneric'), 2500)); break;
       case 'toggleKeep': {

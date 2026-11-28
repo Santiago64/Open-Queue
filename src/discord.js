@@ -5,11 +5,15 @@
 // poner el Application ID de una aplicación propia (https://discord.com/developers/applications).
 const net = require('net');
 const path = require('path');
+const crypto = require('crypto');
 
 const OP_HANDSHAKE = 0;
 const OP_FRAME = 1;
 const OP_CLOSE = 2;
 const DEFAULT_CLIENT_ID = '1576326196734468208';
+// Nombre de la imagen subida en la aplicación de Discord de Open Queue (Rich Presence > Recursos de arte).
+// Con una aplicación propia se usa "logo", como dice la ayuda.
+const DEFAULT_ASSET = 'icono-open-queue';
 const REPO_URL = 'https://github.com/Santiago64/Open-Queue';
 const VOICE_RE = /^https:\/\/(discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\/[A-Za-z0-9-]{2,40}\/?$/;
 
@@ -40,6 +44,9 @@ class DiscordIpc {
     this.log = log || (() => {});
     this.onReady = null;
     this.onClose = null;
+    this.onEvent = null; // (evt, data) eventos que manda Discord (ACTIVITY_JOIN_REQUEST...)
+    this.onError = null; // (cmd, message) un comando nuestro que Discord rechazó
+    this._pending = new Map(); // nonce -> cmd
   }
 
   async connect() {
@@ -74,16 +81,27 @@ class DiscordIpc {
       try { msg = JSON.parse(this.buf.slice(8, 8 + len).toString('utf8')); } catch (_) {}
       this.buf = this.buf.slice(8 + len);
       if (op === OP_CLOSE) { this.log('discord: cerrado', msg && msg.message); this.close(); return; }
-      if (msg && msg.evt === 'READY') { this.ready = true; if (this.onReady) this.onReady(); }
-      else if (msg && msg.evt === 'ERROR') this.log('discord: error', msg.data && msg.data.message);
+      if (!msg) continue;
+      const cmd = msg.nonce && this._pending.get(msg.nonce);
+      if (msg.nonce) this._pending.delete(msg.nonce);
+      if (msg.evt === 'READY') { this.ready = true; if (this.onReady) this.onReady(); }
+      else if (msg.evt === 'ERROR') { this.log('discord: error', msg.data && msg.data.message); if (this.onError) this.onError(cmd || msg.cmd, (msg.data && msg.data.message) || ''); }
+      else if (msg.cmd === 'DISPATCH' && msg.evt && this.onEvent) this.onEvent(msg.evt, msg.data || {});
     }
   }
 
-  setActivity(activity) {
+  command(cmd, args, evt) {
     if (!this.sock || !this.ready) return false;
-    this.sock.write(encode(OP_FRAME, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity: activity || null }, nonce: String(Date.now()) + Math.random().toString(16).slice(2) }));
+    const nonce = String(Date.now()) + Math.random().toString(16).slice(2);
+    this._pending.set(nonce, cmd);
+    if (this._pending.size > 50) this._pending.delete(this._pending.keys().next().value);
+    const frame = { cmd, args: args || {}, nonce };
+    if (evt) frame.evt = evt;
+    this.sock.write(encode(OP_FRAME, frame));
     return true;
   }
+
+  setActivity(activity) { return this.command('SET_ACTIVITY', { pid: process.pid, activity: activity || null }); }
 
   close() {
     const s = this.sock;
@@ -97,8 +115,12 @@ const TXT = {
   en: { lobby: 'In lobby', queue: 'In queue', ready: 'Match found', cs: 'Champion select', game: 'Playing', post: 'Post game', voice: '🎧 Join the voice', app: 'Open Queue', party: 'Lobby' },
 };
 
+// Código que Discord le pasa a quien pide unirse. No es el id de la sala del cliente (ese no sale de tu PC).
+function joinSecret(partyId) { return crypto.createHash('sha256').update('oq-join:' + String(partyId)).digest('hex').slice(0, 32); }
+
 // Arma la actividad a partir del estado de la app. Devuelve null si no hay nada que mostrar.
-function buildActivity(engine, cfg) {
+// opts.noSecrets: Discord rechazó el "Pedir unirse" (se vuelve a los botones).
+function buildActivity(engine, cfg, opts) {
   const s = engine.s || {};
   const tx = TXT[cfg.lang] || TXT.es;
   const phases = { Lobby: 'lobby', Matchmaking: 'queue', ReadyCheck: 'ready', ChampSelect: 'cs', InProgress: 'game', GameStart: 'game', Reconnect: 'game', WaitingForStats: 'post', PreEndOfGame: 'post', EndOfGame: 'post' };
@@ -114,14 +136,19 @@ function buildActivity(engine, cfg) {
   const members = (s.lobby && s.lobby.members) || 1;
   act.state = (nick ? `${nick}` : tx.app).slice(0, 128);
   if (['lobby', 'queue', 'ready'].includes(ph) && engine._partyId) act.party = { id: String(engine._partyId).slice(0, 64), size: [Math.max(1, members), 5] };
+  const logo = cfg.clientId && String(cfg.clientId) !== DEFAULT_CLIENT_ID ? 'logo' : DEFAULT_ASSET;
   act.assets = champ
-    ? { large_image: `https://cdn.communitydragon.org/latest/champion/${champ}/square`, large_text: champName || 'League of Legends', small_image: 'logo', small_text: 'Open Queue' }
-    : { large_image: 'logo', large_text: 'Open Queue' };
+    ? { large_image: `https://cdn.communitydragon.org/latest/champion/${champ}/square`, large_text: champName || 'League of Legends', small_image: logo, small_text: 'Open Queue' }
+    : { large_image: logo, large_text: 'Open Queue' };
   if (engine._phaseSince) act.timestamps = { start: engine._phaseSince };
   const buttons = [];
   if (cfg.voiceLink && VOICE_RE.test(cfg.voiceLink)) buttons.push({ label: tx.voice, url: cfg.voiceLink });
   buttons.push({ label: tx.app, url: REPO_URL });
-  act.buttons = buttons.slice(0, 2);
+  // "Pedir unirse" de Discord: solo en la sala y si queda lugar. Discord no deja mandar botones y unirse a la vez,
+  // así que mientras se ofrece unirse no van los botones (en la cola, champ select y partida vuelven).
+  const canJoin = (cfg.join || 'ask') !== 'off' && ph === 'lobby' && engine._partyId && members < 5 && !(opts && opts.noSecrets);
+  if (canJoin) act.secrets = { join: joinSecret(engine._partyId) };
+  else act.buttons = buttons.slice(0, 2);
   act.instance = false;
   return act;
 }
@@ -138,7 +165,10 @@ class Presence {
     this._timer = null;
     this._retry = null;
     this._lastSent = 0;
+    this._noSecrets = false;
     engine.on('state', () => this.schedule());
+    // El dueño de la sala respondió una solicitud de "Pedir unirse": se le avisa a Discord.
+    engine.on('discordRespond', (r) => { if (this.ipc && r && r.userId) this.ipc.command(r.accept ? 'SEND_ACTIVITY_JOIN_INVITE' : 'CLOSE_ACTIVITY_REQUEST', { user_id: String(r.userId) }); });
     this.apply();
   }
 
@@ -164,7 +194,22 @@ class Presence {
     const ipc = new DiscordIpc(id);
     this.ipc = ipc;
     this.status = 'connecting'; this._emit();
-    ipc.onReady = () => { if (this.ipc !== ipc) return; this.status = 'on'; this._last = ''; this._emit(); this.schedule(true); };
+    this._noSecrets = false;
+    ipc.onReady = () => {
+      if (this.ipc !== ipc) return;
+      this.status = 'on'; this._last = ''; this._emit(); this.schedule(true);
+      ipc.command('SUBSCRIBE', {}, 'ACTIVITY_JOIN_REQUEST');
+    };
+    ipc.onEvent = (evt, data) => {
+      if (this.ipc !== ipc || evt !== 'ACTIVITY_JOIN_REQUEST' || !data.user || !data.user.id) return;
+      if ((this.cfg().join || 'ask') === 'off') { ipc.command('CLOSE_ACTIVITY_REQUEST', { user_id: String(data.user.id) }); return; }
+      if (this.engine.discordJoinRequest) this.engine.discordJoinRequest(data.user);
+    };
+    // Si Discord no acepta el "Pedir unirse" (por ejemplo, la aplicación no lo tiene habilitado), se vuelve a los botones.
+    ipc.onError = (cmd) => {
+      if (this.ipc !== ipc || cmd !== 'SET_ACTIVITY' || !this._sentSecrets || this._noSecrets) return;
+      this._noSecrets = true; this.engine.s.discordJoinOk = false; this._last = ''; this._emit(); this.schedule(true);
+    };
     ipc.onClose = () => { if (this.ipc !== ipc) return; this.status = 'noDiscord'; this._emit(); this._retry = setTimeout(() => this.cfg().rpc && this._connect(), 20000); };
     const ok = await ipc.connect();
     if (this.ipc !== ipc) { ipc.close(); return; }
@@ -190,15 +235,16 @@ class Presence {
 
   _send() {
     if (!this.ipc || !this.ipc.ready) return;
-    const act = buildActivity(this.engine, this.cfg());
+    const act = buildActivity(this.engine, this.cfg(), { noSecrets: this._noSecrets });
     const key = JSON.stringify(act && Object.assign({}, act, { timestamps: undefined })) + (act && act.timestamps ? act.timestamps.start : '');
     if (key === this._last) return;
     this._last = key;
     this._lastSent = Date.now();
+    this._sentSecrets = !!(act && act.secrets);
     this.ipc.setActivity(act);
   }
 
   stop() { this._stop('off'); }
 }
 
-module.exports = { Presence, DiscordIpc, buildActivity, VOICE_RE, ipcPaths, DEFAULT_CLIENT_ID };
+module.exports = { Presence, DiscordIpc, buildActivity, joinSecret, VOICE_RE, ipcPaths, DEFAULT_CLIENT_ID, DEFAULT_ASSET };
