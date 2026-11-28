@@ -929,9 +929,10 @@
       <p class="note" style="margin-top:4px">${t('rpcHelp')}</p>
       ${d.rpc ? `<p class="note" style="margin-top:4px"><b>${t('rpcStatus_' + st) || st}</b></p>
       <div class="row" style="margin-top:8px"><span style="flex:1">${t('rpcNick')}</span><div class="toggle ${d.showNick !== false ? 'on' : ''}" data-act="toggleRpcNick"></div></div>
+      <details style="margin-top:10px"${d.clientId ? ' open' : ''}><summary class="dim" style="font-size:12px">${t('rpcAdv')}</summary>
       <div class="dim" style="font-size:12px;margin:10px 0 6px">${t('rpcId')}</div>
-      <div class="row" style="gap:6px"><input id="dcId" inputmode="numeric" placeholder="123456789012345678" value="${esc(d.clientId || '')}" autocomplete="off" style="flex:1"><button class="btn small" data-act="discordSaveId">${t('save')}</button></div>
-      <p class="note" style="margin-top:4px">${t('rpcIdHelp')}</p>` : ''}</div>`;
+      <div class="row" style="gap:6px"><input id="dcId" inputmode="numeric" placeholder="1576326196734468208" value="${esc(d.clientId || '')}" autocomplete="off" style="flex:1"><button class="btn small" data-act="discordSaveId">${t('save')}</button></div>
+      <p class="note" style="margin-top:4px">${t('rpcIdHelp')}</p></details>` : ''}</div>`;
   }
   async function discordSet(patch, reopen) {
     const r = await request('setDiscord', Object.assign({ lang: OQ.lang }, patch));

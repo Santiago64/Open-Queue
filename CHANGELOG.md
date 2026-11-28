@@ -179,3 +179,7 @@
 - Ajustes > Quién va a pickear: por rol (con los nombres que quieras para cada línea y para el rival) o por lado y orden: B1 a B5 para el equipo azul y R1 a R5 para el rojo, del primero (arriba) al último (abajo).
 - Baneos en Flex: el cliente manda la lista oficial de baneos vacía, así que no se veían en la app. Ahora se arman con los baneos confirmados de cada equipo.
 - Pick y ban automáticos en el último segundo: si el cliente tarda en dar la lista de campeones disponibles, se espera como mucho 0,25 s y se usa la que ya teníamos (en la primera prueba esa espera hizo que el pick saliera justo después del 0).
+
+##  v0.8.24
+- **Discord Rich Presence sin configurar nada**: la app ya trae su propia aplicación de Discord, así que en Ajustes > Discord solo prendés "Mostrar en mi perfil de Discord" y listo (con Discord abierto en la PC). Ya no hace falta crear una aplicación en Discord Developers.
+- El Application ID propio queda como opción avanzada (vacío = el de Open Queue). Si ya tenías uno guardado, se sigue usando.

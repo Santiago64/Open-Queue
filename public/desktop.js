@@ -33,7 +33,7 @@
   function dcErr(r) { return r && r.error === 'badLink' ? t('voiceBadLink') : r && r.error === 'badId' ? t('rpcBadId') : r && r.error === 'noLink' ? t('voiceNoLink') : t('voiceNoChat'); }
   function paintDiscord() {
     const d = st.settings.discord || {};
-    if (!dcFilled) { $('dcLink').value = d.voiceLink || ''; $('dcMsg').value = d.voiceMsg || ''; $('dcId').value = d.clientId || ''; dcFilled = true; }
+    if (!dcFilled) { $('dcLink').value = d.voiceLink || ''; $('dcMsg').value = d.voiceMsg || ''; $('dcId').value = d.clientId || ''; if (d.clientId) $('rpcAdv').open = true; dcFilled = true; }
     $('dcMsg').placeholder = t('voicePreset1');
     const ph = [1, 2, 3].map((n) => `<button class="chip" data-preset="${n}">${t('voicePresetN')} ${n}</button>`).join('');
     if ($('dcPresets')._h !== ph) { $('dcPresets').innerHTML = ph; $('dcPresets')._h = ph; }

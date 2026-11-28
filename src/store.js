@@ -15,7 +15,7 @@ const DEFAULTS = {
     // Hasta 3 favoritos. autoPick: si llega el final de tu turno sin pick, se elige uno solo.
     // useHistory: ordena y recomienda según tus partidas (y la línea que te tocó).
     favorites: { ids: [], autoPick: false, useHistory: false, when: 'end', autoRunes: false, runePageId: 0, rules: [], autoSpells: false, runeSets: {}, spellSets: {} }, // spellSets: { championId: [hechizo, hechizo] } // runeSets: { championId: página de runas armada en las reglas } // when: 'end' (segundo 0) | 'start' (apenas te toca)
-    // Discord: link de invitación a tu voice, mensaje para mandarlo y Rich Presence (rpc, con el Application ID de Discord).
+    // Discord: link de invitación a tu voice, mensaje para mandarlo y Rich Presence (rpc; clientId vacío = la app de Discord de Open Queue).
     // Champ select: cómo se nombra a quien está pickeando. mode: 'role' (el top / el enemigo) | 'side' (B1, R2). names: nombres propios por rol.
     pickLabels: { mode: 'role', names: {} },
     discord: { rpc: false, clientId: '', voiceLink: '', voiceMsg: '', lang: 'es', showNick: true },

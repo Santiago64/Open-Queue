@@ -1,13 +1,15 @@
 'use strict';
 // Discord Rich Presence: muestra en tu perfil de Discord que estás en Open Queue (sala, campeón, nick) y un botón
 // para unirse a tu canal de voz. Habla con la app de Discord de tu PC por su canal local (IPC), sin bots ni internet.
-// Necesita el "Application ID" de una aplicación creada en https://discord.com/developers/applications
+// Usa por defecto la aplicación de Discord de Open Queue (su Application ID no es secreto). Como opción avanzada se puede
+// poner el Application ID de una aplicación propia (https://discord.com/developers/applications).
 const net = require('net');
 const path = require('path');
 
 const OP_HANDSHAKE = 0;
 const OP_FRAME = 1;
 const OP_CLOSE = 2;
+const DEFAULT_CLIENT_ID = '1576326196734468208';
 const REPO_URL = 'https://github.com/Santiago64/Open-Queue';
 const VOICE_RE = /^https:\/\/(discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\/[A-Za-z0-9-]{2,40}\/?$/;
 
@@ -142,7 +144,8 @@ class Presence {
 
   cfg() { return (this.store.settings && this.store.settings.discord) || {}; }
 
-  clientId() { const c = this.cfg(); return String(c.clientId || this.opts.clientId || process.env.OQ_DISCORD_CLIENT_ID || '').trim(); }
+  // El ID propio (si lo pusiste) manda; si está vacío se usa el de Open Queue.
+  clientId() { const c = this.cfg(); return String(c.clientId || this.opts.clientId || process.env.OQ_DISCORD_CLIENT_ID || DEFAULT_CLIENT_ID).trim(); }
 
   // Se llama al cambiar los ajustes.
   apply() {
@@ -198,4 +201,4 @@ class Presence {
   stop() { this._stop('off'); }
 }
 
-module.exports = { Presence, DiscordIpc, buildActivity, VOICE_RE, ipcPaths };
+module.exports = { Presence, DiscordIpc, buildActivity, VOICE_RE, ipcPaths, DEFAULT_CLIENT_ID };

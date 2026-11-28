@@ -79,19 +79,19 @@ function fakeDiscord(dir) {
   assert.strictEqual(mock.calls.filter((c) => c.method === 'POST' && /\/messages$/.test(c.url)).pop().body.body, 'Voice 🎧 https://discord.gg/abcXYZ12', 'sin {link} va al final');
   ok('botón del voice: manda tu mensaje con el link al chat de la sala');
 
-  // 3) Rich Presence: sin Application ID no se conecta; con ID se conecta y muestra la sala.
+  // 3) Rich Presence: sin Application ID propio usa el de Open Queue; con uno propio se usa ese.
   await ask('setDiscord', { rpc: true, lang: 'es' });
-  await waitFor(() => state.discordStatus === 'noId', 'falta id');
+  await waitFor(() => state.discordStatus === 'on' && dc.hello() && dc.hello().client_id === '1576326196734468208', 'conectado con el id incluido');
+  ok('Rich Presence: con solo prenderlo se conecta con la aplicación de Discord de Open Queue');
   assert.strictEqual((await ask('setDiscord', { clientId: 'abc' })).error, 'badId');
   await ask('setDiscord', { clientId: '123456789012345678' });
-  await waitFor(() => state.discordStatus === 'on', 'conectado a discord');
-  assert.strictEqual(dc.hello().client_id, '123456789012345678');
+  await waitFor(() => state.discordStatus === 'on' && dc.hello().client_id === '123456789012345678', 'conectado con el id propio');
   const lobbyAct = await waitFor(() => dc.frames.filter(Boolean).find((a) => /En sala/.test(a.details)), 'actividad de sala');
   assert(/Normal Draft/.test(lobbyAct.details), 'con la cola');
   assert.strictEqual(lobbyAct.state, 'Yo', 'tu nick');
   assert.deepStrictEqual(lobbyAct.buttons[0], { label: '🎧 Unirse al voice', url: 'https://discord.gg/abcXYZ12' });
   assert.strictEqual(lobbyAct.buttons[1].url, 'https://github.com/Santiago64/Open-Queue');
-  ok('Rich Presence: con tu Application ID se ve "En sala · Normal Draft", tu nick y el botón para unirse al voice');
+  ok('Rich Presence: con un Application ID propio se ve "En sala · Normal Draft", tu nick y el botón para unirse al voice');
 
   // 4) En el champ select: el ícono del campeón que elegiste.
   mock.startChampSelect();
