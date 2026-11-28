@@ -689,8 +689,9 @@ class Engine extends EventEmitter {
     this.s.joinRequests = this.s.joinRequests.filter((x) => x.id !== id).concat(req).slice(-5);
     this._emitState();
     this._alert('joinRequest', { name });
-    req.riotId = await this._guessRiotId(id, [user.global_name, user.username]);
-    if (req.riotId) this._emitState();
+    const g = await this._guessRiotId(id, [user.global_name, user.username]);
+    req.riotId = g.riotId; req.friends = g.friends;
+    this._emitState();
     clearTimeout(this._joinTimer);
     this._joinTimer = setTimeout(() => this._expireJoinRequests(), 30000);
   }
@@ -713,16 +714,18 @@ class Engine extends EventEmitter {
 
   async _guessRiotId(discordId, names) {
     const links = (this.settings.discord && this.settings.discord.links) || {};
-    if (links[discordId]) return links[discordId];
     const norm = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const want = names.map(norm).filter((x) => x.length >= 3);
-    if (!want.length) return '';
+    const full = (f) => `${f.gameName}${f.gameTag ? '#' + f.gameTag : ''}`;
+    let friends = [];
     try {
       const r = await this.lcu.request('GET', '/lol-chat/v1/friends');
-      if (r.status !== 200 || !Array.isArray(r.data)) return '';
-      const hits = r.data.filter((f) => f && f.gameName && (!f.product || f.product === 'league_of_legends') && want.includes(norm(f.gameName)));
-      return hits.length === 1 ? `${hits[0].gameName}${hits[0].gameTag ? '#' + hits[0].gameTag : ''}` : '';
-    } catch (_) { return ''; }
+      if (r.status === 200 && Array.isArray(r.data)) friends = r.data.filter((f) => f && f.gameName && (!f.product || f.product === 'league_of_legends'));
+    } catch (_) {}
+    const list = friends.map(full).sort((a, b) => a.localeCompare(b)).slice(0, 200);
+    if (links[discordId]) return { riotId: links[discordId], friends: list };
+    const hits = want.length ? friends.filter((f) => want.includes(norm(f.gameName))) : [];
+    return { riotId: hits.length === 1 ? full(hits[0]) : '', friends: list };
   }
 
   // Busca el summonerId de un Riot ID (Nombre#TAG): primero entre tus amigos y si no, en el cliente.
@@ -757,7 +760,9 @@ class Engine extends EventEmitter {
       return { ok: true };
     }
     if (this.s.phase !== 'Lobby') return { ok: false, error: 'notLobby' };
-    const who = await this._findSummoner(riotId || req.riotId);
+    const typed = String(riotId || '').trim() || req.riotId;
+    if (!typed) return { ok: false, error: 'needId' };
+    const who = await this._findSummoner(typed);
     if (who.error) return { ok: false, error: who.error };
     const inv = await this.inviteFriend(who.summonerId);
     if (!inv.ok && inv.error !== 'inLobby') return inv;

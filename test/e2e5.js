@@ -145,6 +145,8 @@ function fakeDiscord(dir) {
   assert.strictEqual(nInv, mock.calls.filter((c) => /lobby\/invitations/.test(c.url)).length, 'sin invitar todavía');
   assert.strictEqual((await ask('answerJoinRequest', { userId: '555000111', accept: true, riotId: 'sin-tag' })).error, 'badRiotId');
   assert.strictEqual(state.joinRequests.length, 1, 'sigue pendiente si falta el Riot ID');
+  assert(state.joinRequests[0].friends.includes('Amigo Uno#AR1'), 'ofrece tus amigos de LoL si no lo reconoce');
+  assert.strictEqual((await ask('answerJoinRequest', { userId: '555000111', accept: true })).error, 'needId', 'sin reconocerlo pide el Riot ID');
   const r1 = await ask('answerJoinRequest', { userId: '555000111', accept: true, riotId: 'Nuevo#AR9' });
   assert(r1.ok, JSON.stringify(r1));
   const invCall = mock.calls.filter((c) => c.method === 'POST' && /lobby\/invitations/.test(c.url)).pop();
@@ -167,6 +169,12 @@ function fakeDiscord(dir) {
   ok('Pedir unirse: desactivado no ofrece unirse y rechaza las solicitudes');
   await ask('setDiscord', { join: 'ask' });
 
+  dc.dispatch('ACTIVITY_JOIN_REQUEST', { user: { id: '4440001', username: 'x', global_name: 'Amigo Uno' } });
+  await waitFor(() => state.joinRequests.length === 1 && state.joinRequests[0].riotId === 'Amigo Uno#AR1', 'reconoce al amigo por el nombre');
+  const r2 = await ask('answerJoinRequest', { userId: '4440001', accept: true });
+  assert(r2.ok, JSON.stringify(r2));
+  assert.deepStrictEqual(mock.calls.filter((c) => c.method === 'POST' && /lobby\/invitations/.test(c.url)).pop().body, [{ toSummonerId: 11 }]);
+  ok('Pedir unirse: si es amigo de LoL con el mismo nombre, se reconoce solo y se invita con un toque');
   // 5) Sin nick y apagado.
   await ask('setDiscord', { showNick: false });
   await waitFor(() => dc.frames.filter(Boolean).some((a) => a.state === 'Open Queue'), 'sin nick');

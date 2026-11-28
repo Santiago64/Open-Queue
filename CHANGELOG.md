@@ -194,3 +194,7 @@
 - Nueva opción en Ajustes > Discord: *Unirse desde Discord* = Preguntar siempre (por defecto) / Desactivado. Desactivado rechaza las solicitudes y vuelven los botones.
 - Mientras se ofrece unirse (solo en la sala con lugar) Discord no muestra los botones; en cola, champ select y partida vuelven. Si Discord no acepta "Pedir unirse" para la aplicación, se avisa y se usan los botones.
 - El logo de Discord usa la imagen "icono-open-queue" de la aplicación de Open Queue (con una aplicación propia se sigue usando "logo").
+
+##  v0.8.27
+- **Pedir unirse más simple**: ya no hay que escribir el Riot ID. Si quien pide unirse es amigo tuyo de LoL (mismo nombre que en Discord, o alguien que ya aceptaste antes), la app lo reconoce y con **Aceptar** lo invita a la sala.
+- Si no lo reconoce, te deja elegir de la lista de tus amigos de LoL, o pegar el Riot ID que esa persona te mande por mensaje privado (para quien no es tu amigo en LoL).

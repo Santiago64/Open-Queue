@@ -272,7 +272,7 @@
     const typed = {};
     document.querySelectorAll('#autoCard [data-jid] .jr').forEach((i) => { typed[i.closest('[data-jid]').getAttribute('data-jid')] = i.value; });
     const jr = (state.joinRequests || []).map((r) => `<div data-jid="${esc(r.id)}" style="margin-top:10px"><b>${esc(r.name)}</b> <span class="dim">${t('joinFrom')}</span>
-      <div class="row" style="gap:6px;margin-top:6px"><input class="jr" type="text" placeholder="${esc(t('joinRiot'))}" value="${esc(typed[r.id] !== undefined ? typed[r.id] : (r.riotId || ''))}" style="flex:1" autocomplete="off"></div>
+      ${r.riotId ? `<div class="dim" style="font-size:12px;margin-top:4px">→ ${esc(r.riotId)}</div>` : `<div class="row" style="gap:6px;margin-top:6px"><input class="jr" type="text" list="jl-${esc(r.id)}" placeholder="${esc(t('joinPick'))}" value="${esc(typed[r.id] || '')}" style="flex:1" autocomplete="off"><datalist id="jl-${esc(r.id)}">${(r.friends || []).map((f) => `<option value="${esc(f)}">`).join('')}</datalist></div>`}
       <div class="row" style="gap:8px;margin-top:6px"><button class="btn primary small" data-act="joinYes" data-k="${esc(r.id)}">${t('joinInvite')}</button><button class="btn small" data-act="joinNo" data-k="${esc(r.id)}">${t('joinReject')}</button></div></div>`).join('');
     $('autoCard').innerHTML = (jr ? `<div class="card"><h2>${t('joinTitle')}</h2>${jr}</div>` : '') + `<div class="card">
       <div class="row"><h2>${t('autoTitle')}</h2><span class="spacer"></span><span class="dim" style="font-size:12px">${a.enabled ? t('autoOn') : t('autoOff')}</span><div class="toggle ${a.enabled ? 'on' : ''}" data-act="toggleAuto"></div></div>
@@ -1617,7 +1617,7 @@
         const inp = row && row.querySelector('.jr');
         request('answerJoinRequest', { userId: el.getAttribute('data-k'), accept: act === 'joinYes', riotId: inp ? inp.value : '' }).then((r) => {
           if (r && r.ok) { if (r.name) toast(`${t('joinSent')} ${r.name}`, 3500); return; }
-          toast(t({ badRiotId: 'joinNeedId', notFound: 'joinNotFound', gone: 'joinGone', notLobby: 'joinNotLobby' }[r && r.error] || 'joinFail'), 4500);
+          toast(t({ badRiotId: 'joinNeedId', needId: 'joinNeedId', notFound: 'joinNotFound', gone: 'joinGone', notLobby: 'joinNotLobby' }[r && r.error] || 'joinFail'), 4500);
         });
         break;
       }
