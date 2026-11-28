@@ -173,3 +173,9 @@
 
 ##  v0.8.22
 - Chat en soloq/flex: de los jugadores que no son de tu grupo no se muestra ningún nombre ni apodo, solo su línea y el ícono de su campeón (se lee más limpio).
+
+##  v0.8.23
+- Champ select: cuando terminan los baneos, arriba ya no dice "Baneos y picks" sino quién está pickeando: en tu equipo la línea ("Va a pickear el top") y en el rival "el enemigo". Mientras se revelan los baneos dice "Se muestran los baneos".
+- Ajustes > Quién va a pickear: por rol (con los nombres que quieras para cada línea y para el rival) o por lado y orden: B1 a B5 para el equipo azul y R1 a R5 para el rojo, del primero (arriba) al último (abajo).
+- Baneos en Flex: el cliente manda la lista oficial de baneos vacía, así que no se veían en la app. Ahora se arman con los baneos confirmados de cada equipo.
+- Pick y ban automáticos en el último segundo: si el cliente tarda en dar la lista de campeones disponibles, se espera como mucho 0,25 s y se usa la que ya teníamos (en la primera prueba esa espera hizo que el pick saliera justo después del 0).

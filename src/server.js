@@ -189,6 +189,7 @@ async function startServer(opts = {}) {
     setPreBan: (m) => { engine.setPreBan(m.championId); return { ok: true }; },
     setDiscord: (m) => engine.setDiscord({ voiceLink: m.voiceLink, voiceMsg: m.voiceMsg, rpc: m.rpc, clientId: m.clientId, lang: m.lang, showNick: m.showNick }),
     sendVoice: (m) => engine.sendVoice(m.msg),
+    setPickLabels: (m) => engine.setPickLabels({ mode: m.mode, names: m.names }),
     setHates: (m) => { engine.setHates({ ids: m.ids, autoBan: m.autoBan }); return { ok: true }; },
     setPrePick: (m) => { engine.setPrePick(m.championId); return { ok: true }; },
     setFavorites: (m) => { engine.setFavorites({ ids: m.ids, autoPick: m.autoPick, useHistory: m.useHistory, when: m.when, autoRunes: m.autoRunes, runePageId: m.runePageId, rules: m.rules, autoSpells: m.autoSpells, runeSet: m.runeSet, spellSet: m.spellSet }); return { ok: true }; },

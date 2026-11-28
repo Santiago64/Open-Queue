@@ -37,6 +37,7 @@ const NOISY_URIS = ['/lol-chat', '/riotclient', '/lol-patch', '/data-store', '/l
 const { VOICE_RE } = require('./discord');
 const AUTO_PICK_MARGIN_MS = 700; // pick automático: cuánto antes del 0 se manda
 const AUTO_BAN_MARGIN_MS = 700; // ban automático: igual, cuánto antes del 0
+const QUICK_MS = 250; // en el último segundo, cuánto se espera como mucho una lista del cliente
 const AUTO_PICK_START_DELAY_MS = 1500; // modo "apenas te toca": espera para que se marque tu pick preparado
 
 // Línea del champ select ('top', 'jungle', 'middle', 'bottom', 'utility').
@@ -806,6 +807,7 @@ class Engine extends EventEmitter {
       spell2Id: p.spell2Id || 0,
       summonerId: p.summonerId || 0,
       skinId: p.selectedSkinId || 0,
+      team: Number(p.team) || 0, // 1 = azul, 2 = rojo
       isMe: p.cellId === local,
     });
     const t = sess.timer || {};
@@ -843,9 +845,10 @@ class Engine extends EventEmitter {
       localCell: local,
       myTeam: (sess.myTeam || []).map(mapP),
       theirTeam: (sess.theirTeam || []).map(mapP),
+      // En algunas colas (por ejemplo Flex) la lista oficial de baneos llega siempre vacía: se arma con los baneos confirmados.
       bans: bans.length ? {
-        my: (sess.bans && sess.bans.myTeamBans) || [],
-        their: (sess.bans && sess.bans.theirTeamBans) || [],
+        my: ((sess.bans && sess.bans.myTeamBans) || []).length ? sess.bans.myTeamBans : bans.filter((o) => o.ally && o.completed && o.championId > 0).map((o) => o.championId),
+        their: ((sess.bans && sess.bans.theirTeamBans) || []).length ? sess.bans.theirTeamBans : bans.filter((o) => !o.ally && o.completed && o.championId > 0).map((o) => o.championId),
       } : { my: [], their: [] },
       banned: [...bannedSet],
       myTurn: myActive ? { id: myActive.id, type: myActive.type, championId: myActive.championId || 0 } : null,
@@ -1046,7 +1049,7 @@ class Engine extends EventEmitter {
     const cs = this.s.champSelect;
     if (!cs || !cs.myTurn || cs.myTurn.id !== turnId || cs.myTurn.type !== 'ban' || this._autoBanTurn === turnId) return;
     this._autoBanTurn = turnId;
-    const b = await this.lcu.request('GET', '/lol-champ-select/v1/bannable-champion-ids');
+    const b = await this._quick(this.lcu.request('GET', '/lol-champ-select/v1/bannable-champion-ids'));
     if (Array.isArray(b.data) && b.data.length && this.s.champSelect) this.s.champSelect.bannable = b.data;
     const hovered = Number(cs.myTurn.championId) || 0;
     const bl = ((this.s.champSelect && this.s.champSelect.bannable) || []).map(Number).filter((x) => x > 0);
@@ -1139,6 +1142,21 @@ class Engine extends EventEmitter {
     this._prebanTurn = null;
     this.store.save();
     this._emitState();
+  }
+
+  // Texto de "quién pickea" en el champ select: por rol (nombres editables) o por color y número (B1 / R2).
+  setPickLabels(patch) {
+    patch = patch || {};
+    const pl = this.settings.pickLabels = Object.assign({ mode: 'role', names: {} }, this.settings.pickLabels || {});
+    if (patch.mode === 'role' || patch.mode === 'side') pl.mode = patch.mode;
+    if (patch.names && typeof patch.names === 'object') {
+      const names = {};
+      ['top', 'jungle', 'middle', 'bottom', 'utility', 'enemy'].forEach((k) => { const v = String(patch.names[k] || '').trim().slice(0, 24); if (v) names[k] = v; });
+      pl.names = names;
+    }
+    this.store.save();
+    this._emitState();
+    return { ok: true };
   }
 
   setPrePick(championId) {
@@ -1527,6 +1545,11 @@ class Engine extends EventEmitter {
     } catch (_) { this._alert('autoRunesFailed'); }
   }
 
+  // Espera una respuesta del cliente como mucho QUICK_MS; si no llega, sigue con { data: null } (se usa lo que ya teníamos).
+  _quick(promise) {
+    return Promise.race([promise, new Promise((res) => setTimeout(() => res({ status: 0, data: null }), QUICK_MS))]);
+  }
+
   _scheduleAutoPick() {
     clearTimeout(this._autoPickTimer);
     const cs = this.s.champSelect;
@@ -1552,7 +1575,8 @@ class Engine extends EventEmitter {
     const cs = this.s.champSelect;
     if (!cs || !cs.myTurn || cs.myTurn.id !== turnId || cs.myTurn.type !== 'pick' || this._autoPickTurn === turnId) return;
     this._autoPickTurn = turnId;
-    const p = await this.lcu.request('GET', '/lol-champ-select/v1/pickable-champion-ids');
+    // En el último segundo no se espera de más: si el cliente tarda en dar la lista, se usa la que ya teníamos.
+    const p = await this._quick(this.lcu.request('GET', '/lol-champ-select/v1/pickable-champion-ids'));
     const pickable = new Set(Array.isArray(p.data) && p.data.length ? p.data.map(Number) : (cs.pickable || []).map(Number));
     const taken = new Set([...(cs.myTeam || []), ...(cs.theirTeam || [])].filter((x) => !x.isMe && x.championId).map((x) => Number(x.championId)));
     const banned = new Set((cs.banned || []).map(Number));

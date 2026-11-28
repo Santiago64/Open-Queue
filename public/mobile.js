@@ -438,11 +438,46 @@
       <div class="row" style="gap:10px">${cs.subset.map((c) => `<button class="pill" style="flex:1;flex-direction:column;padding:10px" data-act="subsetPick" data-champ="${c}">${champImg(c)}<span>${esc(champName(c))}</span></button>`).join('')}</div></div>`;
   }
 
+  // Después de los baneos: quién está pickeando ("Va a pickear el top" / "el enemigo", o B1 / R2 según el ajuste).
+  const PL_KEYS = ['top', 'jungle', 'middle', 'bottom', 'utility'];
+  function pickingLabel(cs) {
+    if (cs.phase !== 'BAN_PICK' || cs.benchEnabled || (cs.hasBans && !cs.bansDone)) return '';
+    const order = cs.order || [];
+    const cur = order.filter((o) => o.type === 'pick' && o.inProgress && !o.completed);
+    if (!cur.length) return cs.hasBans && !order.some((o) => o.type === 'pick' && o.completed) ? t('bansReveal') : '';
+    if (cur.length > 4) return t('pickingAll');
+    const pl = state.settings.pickLabels || {};
+    const names = pl.names || {};
+    const myTeam = cs.myTeam || [];
+    const theirTeam = cs.theirTeam || [];
+    const myColor = (myTeam.find((p) => p.team) || {}).team || 1;
+    const sideCode = (o) => {
+      const list = (o.ally ? myTeam : theirTeam).slice().sort((a, b) => a.cellId - b.cellId);
+      const p = list.find((x) => x.cellId === o.cellId) || {};
+      const team = p.team || (o.ally ? myColor : (myColor === 1 ? 2 : 1));
+      return (team === 2 ? 'R' : 'B') + (list.indexOf(p) + 1 || '?');
+    };
+    const labelOf = (o) => {
+      if (o.mine) return t('pickingYou');
+      if (pl.mode === 'side') return sideCode(o);
+      if (!o.ally) return names.enemy || t('plName_enemy');
+      const p = myTeam.find((x) => x.cellId === o.cellId) || {};
+      const pos = String(p.position || '').toLowerCase();
+      return PL_KEYS.includes(pos) ? (names[pos] || t('plName_' + pos)) : sideCode(o);
+    };
+    // Dos rivales a la vez por rol dicen lo mismo: se junta en "el enemigo ×2".
+    const parts = [];
+    cur.forEach((o) => { const l = labelOf(o); const f = parts.find((x) => x.l === l); if (f) f.n++; else parts.push({ l, n: 1 }); });
+    const txt = parts.map((x) => (x.n > 1 ? `${x.l} ×${x.n}` : x.l));
+    const joined = txt.length > 1 ? `${txt.slice(0, -1).join(', ')} ${t('pickingAnd')} ${txt[txt.length - 1]}` : txt[0];
+    return `${t(cur.length > 1 ? 'pickingMany' : 'pickingOne')} ${joined}`;
+  }
+
   function champSelectHtml(cs) {
     let h = '';
     // En modos sin baneos (ARAM, Mayhem) el cliente igual llama BAN_PICK a la fase: no se muestra "Baneos".
     const phaseKey = cs.phase === 'BAN_PICK' && !cs.hasBans ? 'PICK_ONLY' : cs.phase;
-    const phaseLbl = t('phase' + phaseKey);
+    const phaseLbl = pickingLabel(cs) || t('phase' + phaseKey);
     const hasTimer = cs.timeLeftMs != null && !cs.isInfinite;
     h += `<div class="card"><div class="row"><h2>${esc(phaseLbl === 'phase' + phaseKey ? cs.phase : phaseLbl)}</h2><span class="spacer"></span><span class="bignum" id="csTimer">${hasTimer ? '' : '∞'}</span></div>${hasTimer ? '<div class="bar"><i id="csBar"></i></div>' : ''}</div>`;
 
@@ -848,12 +883,32 @@
           <button class="btn small" style="margin-top:10px" data-act="testSound">${t('testSound')}</button></div>
         <div class="card"><h2>${t('fullscreen')}</h2><p class="note">${t('fullscreenHelp')}</p>
           <button class="btn small" style="margin-top:10px" data-act="fullscreen">${t('fullscreenBtn')}</button></div>
+        ${pickLabelsHtml()}
         ${discordHtml()}
         ${window.OQTheme ? window.OQTheme.html() : ''}
         <button class="btn block" data-act="unlink">${t('unlink')}</button>
         <p class="note" style="text-align:center;margin-top:12px">Open Queue v${esc(state.version || '?')}</p>`;
     }
     $('sheetList').classList.remove('hidden');
+  }
+
+  // ===== Texto de quién pickea en el champ select =====
+  function pickLabelsHtml() {
+    const pl = state.settings.pickLabels || {};
+    const names = pl.names || {};
+    const side = pl.mode === 'side';
+    const inputs = PL_KEYS.concat('enemy').map((k) => `<div class="row" style="gap:8px;margin-bottom:6px"><span class="dim" style="width:72px;font-size:13px">${esc(k === 'enemy' ? t('enemyTeam') : POS[OQ.lang][k])}</span><input id="pl_${k}" maxlength="24" style="flex:1" placeholder="${esc(t('plName_' + k))}" value="${esc(names[k] || '')}" autocomplete="off"></div>`).join('');
+    return `<div class="card"><h2>${t('pickLabels')}</h2>
+      <div class="chips" style="margin:6px 0">
+        <button class="chip ${side ? '' : 'on'}" data-act="plMode" data-v="role">${t('plModeRole')}</button>
+        <button class="chip ${side ? 'on' : ''}" data-act="plMode" data-v="side">${t('plModeSide')}</button></div>
+      <p class="note" style="margin-top:4px">${t('pickLabelsHelp')}</p>
+      ${side ? '' : `<div class="dim" style="font-size:12px;margin:10px 0 6px">${t('plNames')}</div>${inputs}
+      <div class="row" style="gap:6px;margin-top:4px"><button class="btn small primary" data-act="plSave">${t('save')}</button><button class="btn small" data-act="plReset">${t('plReset')}</button></div>`}</div>`;
+  }
+  async function pickLabelsSet(patch) {
+    const r = await request('setPickLabels', patch);
+    if (r && r.ok) { toast(t('saved'), 1500); setTimeout(() => openList('settings'), 300); } else toast(t('errGeneric'), 3000);
   }
 
   // ===== Discord: link del voice y Rich Presence =====
@@ -1539,6 +1594,9 @@
       }
       case 'lang': OQ.setLang(v); applyStatic(); loadStatic(); openList('settings'); break;
       case 'voicePreset': { const ta = $('dcMsg'); if (ta) ta.value = t('voicePreset' + el.getAttribute('data-v')); break; }
+      case 'plMode': pickLabelsSet({ mode: v }); break;
+      case 'plSave': { const names = {}; PL_KEYS.concat('enemy').forEach((k) => { names[k] = ($('pl_' + k) || {}).value || ''; }); pickLabelsSet({ names }); break; }
+      case 'plReset': pickLabelsSet({ names: {} }); break;
       case 'discordSave': discordSet({ voiceLink: ($('dcLink') || {}).value || '', voiceMsg: ($('dcMsg') || {}).value || '' }); break;
       case 'discordSaveId': discordSet({ clientId: ($('dcId') || {}).value || '' }, true); break;
       case 'toggleRpc': discordSet({ rpc: !(state.settings.discord || {}).rpc }, true); break;
